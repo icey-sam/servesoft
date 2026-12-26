@@ -33,10 +33,12 @@ func main() {
 	netHandler, err := network.NewDefault[examples.UserClaim](
 		mux,
 		network.NetworkConfig{
-			JwtSecret:    os.Getenv("JWT_SECRET"),
-			Jwt2FASecret: os.Getenv("JWT_SCRET_2FA"),
-			AppSecret:    os.Getenv("SECRET_KEY"),
-			Whitelist:    os.Getenv("IP_WHITELIST"),
+			JwtSecret:              os.Getenv("JWT_SECRET"),
+			Jwt2FASecret:           os.Getenv("JWT_SCRET_2FA"),
+			AppSecret:              os.Getenv("SECRET_KEY"),
+			Whitelist:              os.Getenv("IP_WHITELIST"),
+			TrustProxyForRateLimit: true,
+			TrustedProxies:         []string{"10.0.0.0/8"},
 		})
 	if err != nil {
 		log.Fatal(err)

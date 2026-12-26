@@ -100,6 +100,15 @@ func (Responses) RespondUnauthorized(w http.ResponseWriter, r *http.Request) {
 	res(w, r, http.StatusUnauthorized, "unauthorized", nil)
 }
 
+// too many requests
+func (Responses) RespondTooManyRequests(w http.ResponseWriter, r *http.Request, message ...string) {
+	msg := "too many requests"
+	if len(message) > 0 {
+		msg = message[0]
+	}
+	res(w, r, http.StatusTooManyRequests, msg, nil)
+}
+
 // forbidden
 func (Responses) RespondForbidden(w http.ResponseWriter, r *http.Request, data ...any) {
 	var payload any
