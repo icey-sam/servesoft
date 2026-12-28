@@ -170,3 +170,17 @@ func (Responses) RespondGatewayTimeout(w http.ResponseWriter, r *http.Request, m
 /**
 end server errors (5xx)
 */
+
+/*
+*
+dynamic not implemented
+*/
+
+// dynamic response
+func (Responses) RespondDynamic(w http.ResponseWriter, r *http.Request, statusCode int, message string, data any) {
+	res(w, r, statusCode, message, data)
+}
+
+/**
+end dynamic not implemented
+*/
