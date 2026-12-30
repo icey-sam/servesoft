@@ -37,7 +37,7 @@ func main() {
 			Jwt2FASecret:           os.Getenv("JWT_SCRET_2FA"),
 			AppSecret:              os.Getenv("SECRET_KEY"),
 			Whitelist:              os.Getenv("IP_WHITELIST"),
-			TrustProxyForRateLimit: true,
+			TrustProxyForWhitelist: false,
 			TrustedProxies:         []string{"10.0.0.0/8"},
 		})
 	if err != nil {

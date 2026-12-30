@@ -351,11 +351,9 @@ func evictOldestClient(clients map[string]*rateLimitClient) {
 	}
 }
 
-// makeRateLimiter returns a thread-safe token bucket rate limiter.
-//
-// It supports custom client keys, standard rate-limit headers,
-// Retry-After headers, and optional temporary blocking.
-func makeRateLimiter(cfg NetworkConfig) GeneralMiddleWare {
+// makeRateLimiter returns a thread-safe token bucket rate limiter and a stop
+// function that shuts down its background cleanup goroutine.
+func makeRateLimiter(cfg NetworkConfig) (GeneralMiddleWare, func()) {
 	if cfg.RequestsLimit <= 0 {
 		cfg.RequestsLimit = defaultRateLimit
 	}
@@ -377,28 +375,42 @@ func makeRateLimiter(cfg NetworkConfig) GeneralMiddleWare {
 	var mu sync.Mutex
 	clients := make(map[string]*rateLimitClient)
 
+	stopCh := make(chan struct{})
+	var stopOnce sync.Once
+	stop := func() {
+		stopOnce.Do(func() {
+			close(stopCh)
+		})
+	}
+
 	// Periodically remove inactive clients.
 	// Active temporary blocks are retained.
 	go func() {
 		ticker := time.NewTicker(cleanupInterval)
+		defer ticker.Stop()
 
-		for range ticker.C {
-			now := time.Now()
+		for {
+			select {
+			case <-stopCh:
+				return
+			case <-ticker.C:
+				now := time.Now()
 
-			mu.Lock()
+				mu.Lock()
 
-			for key, record := range clients {
-				if now.Sub(record.lastSeen) > clientExpiry &&
-					!now.Before(record.blockedUntil) {
-					delete(clients, key)
+				for key, record := range clients {
+					if now.Sub(record.lastSeen) > clientExpiry &&
+						!now.Before(record.blockedUntil) {
+						delete(clients, key)
+					}
 				}
-			}
 
-			mu.Unlock()
+				mu.Unlock()
+			}
 		}
 	}()
 
-	return func(handler http.Handler) http.HandlerFunc {
+	mw := func(handler http.Handler) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			res := Responses{}
 
@@ -519,6 +531,8 @@ func makeRateLimiter(cfg NetworkConfig) GeneralMiddleWare {
 			handler.ServeHTTP(w, r)
 		}
 	}
+
+	return mw, stop
 }
 
 // ChainedMiddleware applies middleware in the order supplied.
