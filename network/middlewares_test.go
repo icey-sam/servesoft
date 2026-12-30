@@ -1,4 +1,3 @@
-
 package network
 
 import (
@@ -478,7 +477,10 @@ func TestEvictOldestClient(t *testing.T) {
 
 func TestMakeRateLimiter(t *testing.T) {
 	newHandler := func(cfg NetworkConfig) http.Handler {
-		return makeRateLimiter(cfg)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mw, stop := makeRateLimiter(cfg)
+		t.Cleanup(stop)
+
+		return mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusOK)
 		}))
 	}

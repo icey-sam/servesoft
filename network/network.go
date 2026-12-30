@@ -9,12 +9,15 @@ import (
 type NetHandler struct {
 	Mux         *http.ServeMux
 	Middlewares map[string]GeneralMiddleWare
+	Stop        func()
 }
 
 // NetworkConfig holds the secret keys and configuration used by default middlewares.
 type NetworkConfig struct {
 	JwtSecret              string
 	Jwt2FASecret           string
+	ClientJwtSecret        string
+	ClientJwt2FASecret     string
 	AppSecret              string
 	Whitelist              string
 	TrustedProxies         []string
@@ -26,41 +29,34 @@ type NetworkConfig struct {
 	BlockDuration          time.Duration
 }
 
-// NewNetwork creates a NetHandler with the provided mux and custom middlewares.
-func NewNetwork(mux *http.ServeMux, middlewares map[string]GeneralMiddleWare) *NetHandler {
-	return &NetHandler{
-		Mux:         mux,
-		Middlewares: middlewares,
-	}
-}
-
-// NewDefault creates a NetHandler with the default JWT, 2FA, app secret,
-// whitelist, rate limiter, and logging middlewares.
-func NewDefault[T any](mux *http.ServeMux, cfg NetworkConfig) (*NetHandler, error) {
+// buildDefaultMiddlewares validates NetworkConfig and constructs the shared
+// non-auth middlewares once so role-specific constructors stay in sync.
+func buildDefaultMiddlewares(mux *http.ServeMux, cfg NetworkConfig) (map[string]GeneralMiddleWare, func(), error) {
+	rateLimiter, stopRateLimiter := makeRateLimiter(cfg)
 	if mux == nil {
-		return nil, errors.New("network: mux is required")
+		return nil, stopRateLimiter, errors.New("network: mux is required")
 	}
 
 	if cfg.JwtSecret == "" {
-		return nil, errors.New("network: JwtSecret is required")
+		return nil, stopRateLimiter, errors.New("network: JwtSecret is required")
 	}
 
 	if cfg.Jwt2FASecret == "" {
-		return nil, errors.New("network: Jwt2FASecret is required")
+		return nil, stopRateLimiter, errors.New("network: Jwt2FASecret is required")
 	}
 
 	if cfg.JwtSecret == cfg.Jwt2FASecret {
-		return nil, errors.New("network: JwtSecret and Jwt2FASecret must be different")
+		return nil, stopRateLimiter, errors.New("network: JwtSecret and Jwt2FASecret must be different")
 	}
 
 	trustedProxies, err := parseTrustedProxies(cfg.TrustedProxies)
 	if err != nil {
-		return nil, err
+		return nil, stopRateLimiter, err
 	}
 
 	if (cfg.TrustProxyForRateLimit || cfg.TrustProxyForWhitelist) && len(trustedProxies) == 0 {
-		return nil, errors.New(
-			"network: TrustedProxies is required when TrustProxyForWhitelist is enabled",
+		return nil, stopRateLimiter, errors.New(
+			"network: TrustedProxies is required when TrustProxyForRateLimit|TrustProxyForWhitelist is enabled",
 		)
 	}
 
@@ -76,17 +72,74 @@ func NewDefault[T any](mux *http.ServeMux, cfg NetworkConfig) (*NetHandler, erro
 		}
 	}
 
-	mid := map[string]GeneralMiddleWare{
-		"auth":        makeAuth[T](cfg.JwtSecret),
-		"auth2FA":     makeAuth[T](cfg.Jwt2FASecret),
+	return map[string]GeneralMiddleWare{
 		"general":     makeGeneral(cfg.AppSecret),
-		"rateLimiter": makeRateLimiter(cfg),
+		"rateLimiter": rateLimiter,
 		"whitelist":   makeWhitelist(cfg.Whitelist, cfg.TrustProxyForWhitelist, cfg.TrustedProxies...),
 		"logging":     logging,
+	}, stopRateLimiter, nil
+}
+
+// NewNetwork creates a NetHandler with the provided mux and custom middlewares.
+func NewNetwork(mux *http.ServeMux, middlewares map[string]GeneralMiddleWare) *NetHandler {
+	return &NetHandler{
+		Mux:         mux,
+		Middlewares: middlewares,
 	}
+}
+
+// NewDefaultWithRoles creates a NetHandler with separate JWT and 2FA auth
+// middlewares for admin (A) and client (C) claims.
+func NewDefaultWithRoles[A, C any](mux *http.ServeMux, cfg NetworkConfig) (*NetHandler, error) {
+	if cfg.ClientJwtSecret == "" {
+		return nil, errors.New("network: ClientJwtSecret is required")
+	}
+
+	if cfg.ClientJwt2FASecret == "" {
+		return nil, errors.New("network: ClientJwt2FASecret is required")
+	}
+
+	if cfg.ClientJwtSecret == cfg.ClientJwt2FASecret {
+		return nil, errors.New("network: ClientJwtSecret and ClientJwt2FASecret must be different")
+	}
+
+	if cfg.ClientJwtSecret == cfg.JwtSecret || cfg.ClientJwtSecret == cfg.Jwt2FASecret {
+		return nil, errors.New("network: ClientJwtSecret must not match admin JWT secrets")
+	}
+
+	if cfg.ClientJwt2FASecret == cfg.JwtSecret || cfg.ClientJwt2FASecret == cfg.Jwt2FASecret {
+		return nil, errors.New("network: ClientJwt2FASecret must not match admin JWT secrets")
+	}
+
+	mid, stop, err := buildDefaultMiddlewares(mux, cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	mid["adminAuth"] = makeAuth[A](cfg.JwtSecret)
+	mid["adminAuth2FA"] = makeAuth[A](cfg.Jwt2FASecret)
+	mid["clientAuth"] = makeAuth[C](cfg.ClientJwtSecret)
+	mid["clientAuth2FA"] = makeAuth[C](cfg.ClientJwt2FASecret)
 
 	return &NetHandler{
 		Mux:         mux,
 		Middlewares: mid,
+		Stop:        stop,
+	}, nil
+}
+
+func NewDefault[T any](mux *http.ServeMux, cfg NetworkConfig) (*NetHandler, error) {
+	mid, stop, err := buildDefaultMiddlewares(mux, cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	mid["auth"] = makeAuth[T](cfg.JwtSecret)
+	mid["auth2FA"] = makeAuth[T](cfg.Jwt2FASecret)
+
+	return &NetHandler{
+		Mux:         mux,
+		Middlewares: mid,
+		Stop:        stop,
 	}, nil
 }
