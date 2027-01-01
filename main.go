@@ -1,12 +1,13 @@
 package main
 
 import (
+	"fmt"
 	"log"
-	"net/http"
+	"net/url"
 	"os"
+	"time"
 
-	"github.com/icey-sam/servesoft/v2/examples"
-	"github.com/icey-sam/servesoft/v2/network"
+	"github.com/icey-sam/servesoft/v2/db"
 	"github.com/joho/godotenv"
 )
 
@@ -21,6 +22,8 @@ type container struct {
 	Id        int64
 	Reference string
 	Name      string
+	Date      *time.Time
+	CreatedAt time.Time `json:"created_at"`
 }
 
 func main() {
@@ -29,46 +32,46 @@ func main() {
 		log.Fatal(err)
 	}
 
-	mux := http.NewServeMux()
-	netHandler, err := network.NewDefault[examples.UserClaim](
-		mux,
-		network.NetworkConfig{
-			JwtSecret:              os.Getenv("JWT_SECRET"),
-			Jwt2FASecret:           os.Getenv("JWT_SCRET_2FA"),
-			AppSecret:              os.Getenv("SECRET_KEY"),
-			Whitelist:              os.Getenv("IP_WHITELIST"),
-			TrustProxyForWhitelist: false,
-			TrustedProxies:         []string{"10.0.0.0/8"},
-		})
-	if err != nil {
-		log.Fatal(err)
-	}
-
-	examples.Setup(netHandler)
-	log.Println("Server started\nListening on port:3000...")
-	http.ListenAndServe(":3000", mux)
-
-	// mysqlConStr := fmt.Sprintf("%s:%s@tcp(%s:%s)/%s", os.Getenv("DB_USER"), os.Getenv("DB_PASSWORD"), os.Getenv("DB_HOST"), os.Getenv("DB_PORT"), os.Getenv("DB_NAME"))
-
-	// u := &url.URL{
-	// 	Scheme:   "postgres",
-	// 	User:     url.UserPassword(os.Getenv("DB_USER"), os.Getenv("DB_PASSWORD")),
-	// 	Host:     fmt.Sprintf("%s:%s", os.Getenv("DB_HOST"), os.Getenv("DB_PG_PORT")),
-	// 	Path:     "/" + os.Getenv("DB_NAME"),
-	// 	RawQuery: "sslmode=disable",
-	// }
-	// postgresqlConStr := u.String()
-
-	// conn, err := db.New("postgres", postgresqlConStr)
-	// // conn, err := db.New("mysql", mysqlConStr)
+	// mux := http.NewServeMux()
+	// netHandler, err := network.NewDefault[examples.UserClaim](
+	// 	mux,
+	// 	network.NetworkConfig{
+	// 		JwtSecret:              os.Getenv("JWT_SECRET"),
+	// 		Jwt2FASecret:           os.Getenv("JWT_SCRET_2FA"),
+	// 		AppSecret:              os.Getenv("SECRET_KEY"),
+	// 		Whitelist:              os.Getenv("IP_WHITELIST"),
+	// 		TrustProxyForWhitelist: false,
+	// 		TrustedProxies:         []string{"10.0.0.0/8"},
+	// 	})
 	// if err != nil {
 	// 	log.Fatal(err)
 	// }
-	// defer conn.Close()
+
+	// examples.Setup(netHandler)
+	// log.Println("Server started\nListening on port:3000...")
+	// http.ListenAndServe(":3000", mux)
+
+	// mysqlConStr := fmt.Sprintf("%s:%s@tcp(%s:%s)/%s", os.Getenv("DB_USER"), os.Getenv("DB_PASSWORD"), os.Getenv("DB_HOST"), os.Getenv("DB_PORT"), os.Getenv("DB_NAME"))
+
+	u := &url.URL{
+		Scheme:   "postgres",
+		User:     url.UserPassword(os.Getenv("DB_USER"), os.Getenv("DB_PASSWORD")),
+		Host:     fmt.Sprintf("%s:%s", os.Getenv("DB_HOST"), os.Getenv("DB_PG_PORT")),
+		Path:     "/" + os.Getenv("DB_NAME"),
+		RawQuery: "sslmode=disable",
+	}
+	postgresqlConStr := u.String()
+
+	conn, err := db.New("postgres", postgresqlConStr)
+	// conn, err := db.New("mysql", mysqlConStr)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer conn.Close()
 
 	// q := db.Query{Conn: conn}
-	// q := db.Query{Conn: conn, Dialect: db.DialectPostgres}
-	// err = q.Create("container", "id INT NOT NULL AUTO_INCREMENT", "reference VARCHAR(255)", "name VARCHAR(255) NULL", "PRIMARY KEY (id)")
+	q := db.Query{Conn: conn, Dialect: db.DialectPostgres}
+	// err = q.Create("container", "id BIGSERIAL PRIMARY KEY", "reference VARCHAR(255)", "name VARCHAR(255) NULL", "date TIMESTAMPTZ", "created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()")
 	// if err != nil {
 	// 	log.Fatal(err)
 	// }
@@ -83,7 +86,7 @@ func main() {
 	// if err != nil {
 	// 	log.Fatal(err)
 	// }
-	// lastId, err := q.Insert(&container{Reference: "general78"})
+	// lastId, err := q.Insert(&container{Reference: "general79"})
 	// lastId, err := q.Insert(&car{Brand: "Lambda", Model: "Yeti", Year: 2017})
 	// rows, err := q.InsertMany(&[]car{
 	// 	{Brand: "Lambda", Model: "Yeti", Year: 2019},
@@ -93,11 +96,12 @@ func main() {
 	// 	{Brand: "Lambda", Model: "Ikenga", Year: 2013},
 	// })
 	// lastId, err := q.InsertCtx(context.Background(), &car{Brand: "Sonata", Model: "brail", Year: 2020})
+	// date, _ := time.Parse(time.DateOnly, "2026-08-19")
 	// rows, err := q.InsertMany(&[]container{
-	//   {Reference: "container1", Name: "First Container"},
-	//   {Reference: "container2", Name: "Second Container"},
-	//   {Reference: "container3", Name: "Third Container"},
-	//   {Reference: "container4", Name: "Fourth Container"},
+	// 	{Reference: "container1", Name: "First Container", Date: &date},
+	// 	{Reference: "container2", Name: "Second Container", Date: &date},
+	// 	{Reference: "container3", Name: "Third Container"},
+	// 	{Reference: "container4", Name: "Fourth Container"},
 	// })
 	// lastId := rows
 	// err = q.Update(&car{}).Set(map[string]any{"brand": "Lexus", "model": "tigress"}).Where(map[string]any{
@@ -134,13 +138,13 @@ func main() {
 	// 	Model string
 	// }
 	// err = q.Find(&car{}).Select("Id", "Model").Where(map[string]any{"year": 2020}).In("Brand", []any{"Sonata", "Lexus"}).Many(&out)
-	// containers := make([]container, 0)
-	// err = q.Find(&container{}).Many(&containers)
+	containers := make([]container, 0)
+	err = q.Find(&container{}).Many(&containers)
 	// err = q.Find(&car{}).Where(map[string]interface{}{"brand": "Lambda"}).ManyCtx(context.Background(), &cars)
-	// if err != nil {
-	// 	log.Fatal(err)
-	// }
-	// fmt.Println(cars)
-	// fmt.Println(out)
+	if err != nil {
+		log.Fatal(err)
+	}
 	// fmt.Println(lastId)
+	// fmt.Println(rows)
+	fmt.Println(containers)
 }
