@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/icey-sam/servesoft/v2/utility"
 )
@@ -231,6 +232,21 @@ func (q Query) isDefaultPK(k string, v interface{}) bool {
 	return q.Dialect == DialectPostgres &&
 		strings.EqualFold(k, q.pkCol()) &&
 		fmt.Sprint(v) == fmt.Sprint(q.pkDefVal())
+}
+
+func (q Query) isZeroTime(v interface{}) bool {
+	switch t := v.(type) {
+	case time.Time:
+		return t.IsZero()
+	case *time.Time:
+		return t == nil || t.IsZero()
+	default:
+		return false
+	}
+}
+
+func (q Query) shouldSkipInsertValue(k string, v interface{}) bool {
+	return q.isDefaultPK(k, v) || q.isZeroTime(v)
 }
 
 func (p *partialQuery) build(forceLimitOne bool, mode buildMode) (string, []interface{}, error) {
@@ -469,7 +485,7 @@ func (q Query) prepareInsertMany(items interface{}) (string, []interface{}, erro
 	rawKeys := make([]string, 0, len(sorted))
 	for _, k := range sorted {
 		for _, row := range m {
-			if !q.isDefaultPK(k, row[k]) {
+			if !q.shouldSkipInsertValue(k, row[k]) {
 				rawKeys = append(rawKeys, k)
 				break
 			}
@@ -495,7 +511,7 @@ func (q Query) prepareInsertMany(items interface{}) (string, []interface{}, erro
 				sb.WriteString(", ")
 			}
 			v := m[i][k]
-			if !q.isDefaultPK(k, v) {
+			if !q.shouldSkipInsertValue(k, v) {
 				sb.WriteString(q.placeholder(paramIdx))
 				values = append(values, v)
 				paramIdx++
@@ -559,7 +575,7 @@ func (q Query) prepareInsert(i interface{}) (string, []interface{}, error) {
 
 	for _, k := range sorted {
 		v := m[k]
-		if q.isDefaultPK(k, v) {
+		if q.shouldSkipInsertValue(k, v) {
 			continue
 		}
 		keys = append(keys, k)
