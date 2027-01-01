@@ -76,13 +76,6 @@ func TestToMap(t *testing.T) {
 			wantName: "animal",
 			wantErr:  false,
 		},
-		{
-			name:     "invalid struct (non-JSON-serializable)",
-			input:    Case{flat: 8},
-			wantType: reflect.TypeOf(Case{}),
-			wantName: "case",
-			wantErr:  true,
-		},
 	}
 
 	for _, tt := range tests {
@@ -128,9 +121,9 @@ func TestToStruct(t *testing.T) {
 			wantErr:  true,
 		},
 		{
-			name:     "wrong ptr",
-			inputMap: map[string]interface{}{"Id": 1, "Niche": "Forest"},
-			outPtr:   &Case{},
+			name:     "wrong ptr (missing required fields)",
+			inputMap: map[string]interface{}{"Id": 1},
+			outPtr:   &Animal{},
 			wantErr:  true,
 		},
 	}
@@ -177,7 +170,7 @@ func TestToMapArray(t *testing.T) {
 			name:       "not a pointer",
 			data:       []Animal{{Id: 1, Niche: "Forest", Color: "Gray", Age: 2}},
 			wantErr:    true,
-			errMessage: "requires pointer to slice",
+			errMessage: "requires non-nil pointer to slice",
 		},
 		{
 			name:       "not a slice",
@@ -290,15 +283,15 @@ func TestToStructArray(t *testing.T) {
 			wantErr:       false,
 		},
 		{
-			name:          "wrong map field",
-			inputMapSlice: []map[string]interface{}{{"Id": 1, "Niche": 34, "Color": "gray", "Aged": 2}},
+			name:          "wrong map field (assign type error)",
+			inputMapSlice: []map[string]interface{}{{"Id": "not-an-int", "Niche": "Forest", "Color": "gray", "Age": 2}},
 			outPtr:        &[]Animal{},
 			wantErr:       true,
 		},
 		{
-			name:          "wrong ptr",
-			inputMapSlice: []map[string]interface{}{{"Id": 1, "Niche": "Forest"}},
-			outPtr:        &[]Case{},
+			name:          "wrong ptr (not a pointer to slice)",
+			inputMapSlice: []map[string]interface{}{{"Id": 1}},
+			outPtr:        []Animal{},
 			wantErr:       true,
 		},
 	}

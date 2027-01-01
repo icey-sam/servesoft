@@ -40,102 +40,102 @@ const (
 
 type Completer interface {
 	/*
-	- 	specify columns to select
+		- 	specify columns to select
 	*/
 	Select(columns ...string) Completer
 	/*
-	 *	set update data
-	- 	m equals struct matching db relation
+		 *	set update data
+		- 	m equals struct matching db relation
 	*/
 	Set(m map[string]interface{}) Completer
 	/*
-	- 	execute non returning query like update and delete
+		- 	execute non returning query like update and delete
 	*/
 	Apply() error
 	/*
-	- 	execute non returning query like update and delete with context
+		- 	execute non returning query like update and delete with context
 	*/
 	ApplyCtx(ctx context.Context) error
 	/*
-	- 	execute non returning query like update and delete with context in a transaction
+		- 	execute non returning query like update and delete with context in a transaction
 	*/
 	TxApplyCtx(ctx context.Context, tx *sql.Tx) error
 	/*
-	- 	execute select or queries returning many rows
+		- 	execute select or queries returning many rows
 	*/
 	Many(i interface{}) error
 	/*
-	- 	execute select or queries returning many rows with context
+		- 	execute select or queries returning many rows with context
 	*/
 	ManyCtx(ctx context.Context, i interface{}) error
 	/*
-	- 	execute select or queries returning many rows with context in a transaction
+		- 	execute select or queries returning many rows with context in a transaction
 	*/
 	TxManyCtx(ctx context.Context, tx *sql.Tx, i interface{}) error
 	/*
-	- 	execute select scan into provided interface
+		- 	execute select scan into provided interface
 	*/
 	One(i interface{}) error
 	/*
-	- 	execute select scan into provided interface with context
+		- 	execute select scan into provided interface with context
 	*/
 	OneCtx(ctx context.Context, i interface{}) error
 	/*
-	- 	execute select scan into provided interface with context in a transaction
+		- 	execute select scan into provided interface with context in a transaction
 	*/
 	TxOneCtx(ctx context.Context, tx *sql.Tx, i interface{}) error
 	/*
-	 *	where condition
-	 *	could be map[string]interface{} or []map[string]interface{}
-	-  e.g. map[string]interface{ "id": 1 }
+		 *	where condition
+		 *	could be map[string]interface{} or []map[string]interface{}
+		-  e.g. map[string]interface{ "id": 1 }
 	*/
 	Where(any) Completer
 	/*
-	- 	or condition (combines with previous conditions via OR)
+		- 	or condition (combines with previous conditions via OR)
 	*/
 	Or(any) Completer
 	/*
-	- 	not condition (negates condition)
+		- 	not condition (negates condition)
 	*/
 	Not(any) Completer
 	/*
-	- 	perform query for values in list
+		- 	perform query for values in list
 	*/
 	In(field string, values []interface{}) Completer
 	/*
-	- 	order query results
+		- 	order query results
 	*/
 	Order(field string, dir OrderDir) Completer
 	/*
-	- limit query result
+		- limit query result
 	*/
 	Take(limit int64) Completer
 	/*
-	- offset query result
+		- offset query result
 	*/
 	Skip(offset int64) Completer
 	/*
-	- execute count query returning int64
+		- execute count query returning int64
 	*/
 	Count() (int64, error)
 	/*
-	- execute count query returning int64 with context
+		- execute count query returning int64 with context
 	*/
 	CountCtx(ctx context.Context) (int64, error)
 	/*
-	- execute count query returning int64 with context in a transaction
+		- execute count query returning int64 with context in a transaction
 	*/
 	TxCountCtx(ctx context.Context, tx *sql.Tx) (int64, error)
 	/*
-	- execute exists check returning bool
+		- execute exists check returning bool
 	*/
 	Exists() (bool, error)
 	/*
-	- execute exists check returning bool with context
+		- execute exists check returning bool with context
 	*/
 	ExistsCtx(ctx context.Context) (bool, error)
 	/*
-	- execute exists check returning bool with context in a transaction
+		- execute exists check returning bool with context in a transaction
 	*/
 	TxExistsCtx(ctx context.Context, tx *sql.Tx) (bool, error)
 }

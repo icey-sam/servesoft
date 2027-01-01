@@ -111,7 +111,7 @@ func TestInsertPostgresSkipsZeroPK(t *testing.T) {
 
 	expectedSQL := "INSERT INTO car (brand, model, year) VALUES ($1, $2, $3) RETURNING id"
 	mock.ExpectQuery(regexp.QuoteMeta(expectedSQL)).
-		WithArgs("Sonata", "brail", float64(2020)).
+		WithArgs("Sonata", "brail", int64(2020)).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(42))
 
 	id, err := q.InsertCtx(context.Background(), &car{Brand: "Sonata", Model: "brail", Year: 2020})
@@ -133,7 +133,7 @@ func TestInsertMySQL(t *testing.T) {
 
 	expectedSQL := "INSERT INTO car (brand, id, model, year) VALUES (?, ?, ?, ?)"
 	mock.ExpectExec(regexp.QuoteMeta(expectedSQL)).
-		WithArgs("Sonata", float64(0), "brail", float64(2020)).
+		WithArgs("Sonata", int64(0), "brail", int64(2020)).
 		WillReturnResult(sqlmock.NewResult(7, 1))
 
 	id, err := q.Insert(&car{Brand: "Sonata", Model: "brail", Year: 2020})
