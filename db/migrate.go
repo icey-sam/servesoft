@@ -390,10 +390,9 @@ func (q Query) structToColumns(ty reflect.Type) []colDef {
 
 		colName := f.Name
 		if tag := f.Tag.Get("json"); tag != "" {
-			if parts := strings.Split(tag, ","); parts[0] != "" && parts[0] != "-" {
+			parts := strings.Split(tag, ",")
+			if parts[0] != "" && parts[0] != "-" {
 				colName = parts[0]
-			} else if parts[0] == "-" {
-				continue
 			}
 		}
 
