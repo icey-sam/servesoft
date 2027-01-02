@@ -189,6 +189,23 @@ type Query struct {
 	// Optional primary key column for PostgreSQL Insert RETURNING (defaults to "id")
 	PKColumn       string
 	PkDefaultValue any
+	Debug          bool
+	DebugFunc      func(stmt string, args []interface{}, err error)
+}
+
+func (q Query) logQuery(stmt string, args []interface{}, err error) {
+	if !q.Debug {
+		return
+	}
+	if q.DebugFunc != nil {
+		q.DebugFunc(stmt, args, err)
+		return
+	}
+	if args != nil {
+		fmt.Printf("[DB DEBUG] %s | args: %v | err: %v\n", stmt, args, err)
+	} else {
+		fmt.Printf("[DB DEBUG] %s | err: %v\n", stmt, err)
+	}
 }
 
 func (q Query) checkConn(useTx bool, tx *sql.Tx) error {
@@ -429,19 +446,22 @@ func (q Query) execInsert(ctx context.Context, useTx bool, tx *sql.Tx, i interfa
 	}
 	stmt, values, err := q.prepareInsert(i)
 	if err != nil {
+		q.logQuery("", nil, err)
 		return 0, err
 	}
 
 	if q.Dialect == DialectPostgres {
-		stmt = fmt.Sprintf("%s RETURNING %s", stmt, q.pkCol())
+		retStmt := fmt.Sprintf("%s RETURNING %s", stmt, q.pkCol())
 		var lastId int64
 		var row *sql.Row
 		if useTx {
-			row = tx.QueryRowContext(ctx, stmt, values...)
+			row = tx.QueryRowContext(ctx, retStmt, values...)
 		} else {
-			row = q.Conn.QueryRowContext(ctx, stmt, values...)
+			row = q.Conn.QueryRowContext(ctx, retStmt, values...)
 		}
-		if err := row.Scan(&lastId); err != nil {
+		err = row.Scan(&lastId)
+		q.logQuery(retStmt, values, err)
+		if err != nil {
 			return 0, err
 		}
 		return lastId, nil
@@ -453,6 +473,7 @@ func (q Query) execInsert(ctx context.Context, useTx bool, tx *sql.Tx, i interfa
 	} else {
 		res, err = q.Conn.ExecContext(ctx, stmt, values...)
 	}
+	q.logQuery(stmt, values, err)
 	if err != nil {
 		return 0, err
 	}
@@ -531,6 +552,7 @@ func (q Query) execInsertMany(ctx context.Context, useTx bool, tx *sql.Tx, items
 	}
 	stmt, values, err := q.prepareInsertMany(items)
 	if err != nil || stmt == "" {
+		q.logQuery("", nil, err)
 		return 0, err
 	}
 
@@ -540,6 +562,7 @@ func (q Query) execInsertMany(ctx context.Context, useTx bool, tx *sql.Tx, items
 	} else {
 		res, err = q.Conn.ExecContext(ctx, stmt, values...)
 	}
+	q.logQuery(stmt, values, err)
 	if err != nil {
 		return 0, err
 	}
@@ -612,6 +635,7 @@ func (p *partialQuery) execApply(ctx context.Context, useTx bool, tx *sql.Tx) er
 	}
 	stmt, args, err := p.build(false, modeDefault)
 	if err != nil {
+		p.query.logQuery("", nil, err)
 		return err
 	}
 	if useTx {
@@ -619,6 +643,7 @@ func (p *partialQuery) execApply(ctx context.Context, useTx bool, tx *sql.Tx) er
 	} else {
 		_, err = p.query.Conn.ExecContext(ctx, stmt, args...)
 	}
+	p.query.logQuery(stmt, args, err)
 	return err
 }
 
@@ -909,6 +934,7 @@ func (p *partialQuery) fetchData(ctx context.Context, useTx bool, tx *sql.Tx, st
 	} else {
 		rows, err = p.query.Conn.QueryContext(ctx, stmt, queryArgs...)
 	}
+	p.query.logQuery(stmt, queryArgs, err)
 	if err != nil {
 		return nil, err
 	}

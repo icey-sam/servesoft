@@ -307,3 +307,46 @@ func TestUnsafeGuards(t *testing.T) {
 	// Keep unused import check satisfied if sql.Tx tests are added later
 	var _ *sql.Tx
 }
+
+func TestDebugMode(t *testing.T) {
+	q, mock, cleanup := newMockQuery(t, DialectPostgres)
+	defer cleanup()
+
+	var loggedStmt string
+	var loggedArgs []interface{}
+	var loggedErr error
+
+	q.Debug = true
+	q.DebugFunc = func(stmt string, args []interface{}, err error) {
+		loggedStmt = stmt
+		loggedArgs = args
+		loggedErr = err
+	}
+
+	expectedSQL := "INSERT INTO car (brand, model, year) VALUES ($1, $2, $3) RETURNING id"
+	mock.ExpectQuery(regexp.QuoteMeta(expectedSQL)).
+		WithArgs("Toyota", "Camry", int64(2021)).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(100))
+
+	id, err := q.Insert(&car{Brand: "Toyota", Model: "Camry", Year: 2021})
+	if err != nil {
+		t.Fatalf("Insert error: %v", err)
+	}
+	if id != 100 {
+		t.Fatalf("got id %d, want 100", id)
+	}
+
+	if loggedStmt != expectedSQL {
+		t.Fatalf("loggedStmt = %q, want %q", loggedStmt, expectedSQL)
+	}
+	if len(loggedArgs) != 3 || loggedArgs[0] != "Toyota" {
+		t.Fatalf("loggedArgs = %v, want [Toyota Camry 2021]", loggedArgs)
+	}
+	if loggedErr != nil {
+		t.Fatalf("loggedErr = %v, want nil", loggedErr)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet expectations: %v", err)
+	}
+}
