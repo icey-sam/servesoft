@@ -86,7 +86,7 @@ func main() {
 	// if err != nil {
 	// 	log.Fatal(err)
 	// }
-	// lastId, err := q.Insert(&container{Reference: "general79"})
+	// lastId, err := q.Insert(&container{Reference: "general84"})
 	// lastId, err := q.Insert(&car{Brand: "Lambda", Model: "Yeti", Year: 2017})
 	// rows, err := q.InsertMany(&[]car{
 	// 	{Brand: "Lambda", Model: "Yeti", Year: 2019},
@@ -96,13 +96,13 @@ func main() {
 	// 	{Brand: "Lambda", Model: "Ikenga", Year: 2013},
 	// })
 	// lastId, err := q.InsertCtx(context.Background(), &car{Brand: "Sonata", Model: "brail", Year: 2020})
-	// date, _ := time.Parse(time.DateOnly, "2026-08-19")
-	// rows, err := q.InsertMany(&[]container{
-	// 	{Reference: "container1", Name: "First Container", Date: &date},
-	// 	{Reference: "container2", Name: "Second Container", Date: &date},
-	// 	{Reference: "container3", Name: "Third Container"},
-	// 	{Reference: "container4", Name: "Fourth Container"},
-	// })
+	date, _ := time.Parse(time.DateOnly, "2026-08-19")
+	rows, err := q.InsertMany(&[]container{
+		{Reference: "container1", Name: "Fifth Container", Date: &date},
+		{Reference: "container2", Name: "Sixth Container", Date: &date},
+		{Reference: "container3", Name: "Third Container"},
+		{Reference: "container4", Name: "Fourth Container"},
+	})
 	// lastId := rows
 	// err = q.Update(&car{}).Set(map[string]any{"brand": "Lexus", "model": "tigress"}).Where(map[string]any{
 	// 	"id": 8,
@@ -145,6 +145,6 @@ func main() {
 		log.Fatal(err)
 	}
 	// fmt.Println(lastId)
-	// fmt.Println(rows)
+	fmt.Println(rows)
 	fmt.Println(containers)
 }

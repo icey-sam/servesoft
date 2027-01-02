@@ -5,6 +5,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -243,9 +246,6 @@ func (q Query) pkDefVal() any {
 }
 
 func (q Query) isDefaultPK(k string, v interface{}) bool {
-	if v == nil {
-		return true
-	}
 	return q.Dialect == DialectPostgres &&
 		strings.EqualFold(k, q.pkCol()) &&
 		fmt.Sprint(v) == fmt.Sprint(q.pkDefVal())
@@ -266,9 +266,88 @@ func (q Query) shouldSkipInsertValue(k string, v interface{}) bool {
 	return q.isDefaultPK(k, v) || q.isZeroTime(v)
 }
 
+var identifierPattern = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*(\.[a-zA-Z_][a-zA-Z0-9_]*)*$`)
+
+func (q Query) validateIdentifier(name string) error {
+	if !identifierPattern.MatchString(name) {
+		return fmt.Errorf("invalid SQL identifier: %q", name)
+	}
+	return nil
+}
+
+func (q Query) validateInsertIdentifiers(
+	table string,
+	columns []string,
+) error {
+	if err := q.validateIdentifier(table); err != nil {
+		return fmt.Errorf("invalid table name: %w", err)
+	}
+
+	for _, column := range columns {
+		if err := q.validateIdentifier(column); err != nil {
+			return fmt.Errorf("invalid column name %q: %w", column, err)
+		}
+	}
+
+	return nil
+}
+
+func (p *partialQuery) validateBuildIdentifiers() error {
+	if err := p.query.validateIdentifier(p.table); err != nil {
+		return fmt.Errorf("invalid table name: %w", err)
+	}
+
+	for _, column := range p.columns {
+		if column == "*" {
+			continue
+		}
+		if err := p.query.validateIdentifier(column); err != nil {
+			return fmt.Errorf("invalid selected column: %w", err)
+		}
+	}
+
+	for column := range p.setData {
+		if err := p.query.validateIdentifier(column); err != nil {
+			return fmt.Errorf("invalid update column: %w", err)
+		}
+	}
+
+	for _, c := range p.conditions {
+		if c.rawSQL != "" {
+			continue
+		}
+
+		if c.inField != "" {
+			if err := p.query.validateIdentifier(c.inField); err != nil {
+				return fmt.Errorf("invalid IN column: %w", err)
+			}
+		}
+
+		for _, branch := range c.orBranches {
+			for _, cond := range branch {
+				if err := p.query.validateIdentifier(cond.field); err != nil {
+					return fmt.Errorf("invalid condition column: %w", err)
+				}
+			}
+		}
+	}
+
+	for _, ord := range p.orderings {
+		if err := p.query.validateIdentifier(ord.field); err != nil {
+			return fmt.Errorf("invalid order column: %w", err)
+		}
+	}
+
+	return nil
+}
+
 func (p *partialQuery) build(forceLimitOne bool, mode buildMode) (string, []interface{}, error) {
 	if p.err != nil {
 		return "", nil, p.err
+	}
+
+	if err := p.validateBuildIdentifiers(); err != nil {
+		return "", nil, err
 	}
 
 	var sb strings.Builder
@@ -356,6 +435,14 @@ func (p *partialQuery) build(forceLimitOne bool, mode buildMode) (string, []inte
 						if kIdx > 0 {
 							sb.WriteString(" AND ")
 						}
+						if cond.value == nil {
+							if c.isNot {
+								fmt.Fprintf(&sb, "%s IS NOT NULL", cond.field)
+							} else {
+								fmt.Fprintf(&sb, "%s IS NULL", cond.field)
+							}
+							continue
+						}
 						fmt.Fprintf(&sb, "%s=%s", cond.field, p.query.placeholder(paramIdx))
 						args = append(args, cond.value)
 						paramIdx++
@@ -418,6 +505,9 @@ func (q Query) Create(name string, definition ...string) error {
 	if err := q.checkConn(false, nil); err != nil {
 		return err
 	}
+	if err := q.validateIdentifier(name); err != nil {
+		return err
+	}
 	_, err := q.Conn.Exec(q.buildCreateStmt(name, definition...))
 	return err
 }
@@ -427,6 +517,9 @@ func (q Query) CreateCtx(ctx context.Context, name string, definition ...string)
 	if err := q.checkConn(false, nil); err != nil {
 		return err
 	}
+	if err := q.validateIdentifier(name); err != nil {
+		return err
+	}
 	_, err := q.Conn.ExecContext(ctx, q.buildCreateStmt(name, definition...))
 	return err
 }
@@ -434,6 +527,9 @@ func (q Query) CreateCtx(ctx context.Context, name string, definition ...string)
 // tx create table with context
 func (q Query) TxCreateCtx(ctx context.Context, tx *sql.Tx, name string, definition ...string) error {
 	if err := q.checkConn(true, tx); err != nil {
+		return err
+	}
+	if err := q.validateIdentifier(name); err != nil {
 		return err
 	}
 	_, err := tx.ExecContext(ctx, q.buildCreateStmt(name, definition...))
@@ -451,6 +547,9 @@ func (q Query) execInsert(ctx context.Context, useTx bool, tx *sql.Tx, i interfa
 	}
 
 	if q.Dialect == DialectPostgres {
+		if err := q.validateIdentifier(q.pkCol()); err != nil {
+			return 0, err
+		}
 		retStmt := fmt.Sprintf("%s RETURNING %s", stmt, q.pkCol())
 		var lastId int64
 		var row *sql.Row
@@ -503,6 +602,11 @@ func (q Query) prepareInsertMany(items interface{}) (string, []interface{}, erro
 
 	// Keep only columns that have at least one non-skipped value across all rows
 	sorted := utility.SortKeys(m[0])
+
+	if err := q.validateInsertIdentifiers(name, sorted); err != nil {
+		return "", nil, err
+	}
+
 	rawKeys := make([]string, 0, len(sorted))
 	for _, k := range sorted {
 		for _, row := range m {
@@ -591,6 +695,11 @@ func (q Query) prepareInsert(i interface{}) (string, []interface{}, error) {
 	}
 
 	sorted := utility.SortKeys(m)
+
+	if err := q.validateInsertIdentifiers(name, sorted); err != nil {
+		return "", nil, err
+	}
+
 	keys := make([]string, 0, len(sorted))
 	placeholders := make([]string, 0, len(sorted))
 	values := make([]interface{}, 0, len(sorted))
@@ -782,6 +891,7 @@ func (p *partialQuery) Order(field string, dir OrderDir) Completer {
 	return p
 }
 
+// 2. In partialQuery.execCount():
 func (p *partialQuery) execCount(ctx context.Context, useTx bool, tx *sql.Tx) (int64, error) {
 	if p.kind != kindSelect {
 		return 0, fmt.Errorf("db: Count is only supported on Find queries")
@@ -802,14 +912,25 @@ func (p *partialQuery) execCount(ctx context.Context, useTx bool, tx *sql.Tx) (i
 			return 0, nil
 		}
 		switch val := v.(type) {
-		case string:
-			var count int64
-			_, err := fmt.Sscanf(val, "%d", &count)
-			return count, err
 		case int64:
 			return val, nil
+		case int32:
+			return int64(val), nil
 		case int:
 			return int64(val), nil
+		case uint64:
+			if val > math.MaxInt64 {
+				return 0, fmt.Errorf("db: count overflow (%d)", val)
+			}
+			return int64(val), nil
+		case float64:
+			return int64(val), nil
+		case []byte:
+			return strconv.ParseInt(string(val), 10, 64)
+		case string:
+			return strconv.ParseInt(val, 10, 64)
+		default:
+			return 0, fmt.Errorf("db: unsupported count type %T", v)
 		}
 	}
 	return 0, nil
@@ -902,6 +1023,9 @@ func (q Query) execFindAll(ctx context.Context, useTx bool, tx *sql.Tx, i interf
 	if err != nil {
 		return nil, err
 	}
+	if err := q.validateIdentifier(name); err != nil {
+		return nil, fmt.Errorf("invalid table name: %w", err)
+	}
 	p := &partialQuery{kind: kindSelect, table: name, query: q, data: m}
 	return p.fetchData(ctx, useTx, tx, fmt.Sprintf("SELECT * FROM %s;", name))
 }
@@ -934,43 +1058,42 @@ func (p *partialQuery) fetchData(ctx context.Context, useTx bool, tx *sql.Tx, st
 	} else {
 		rows, err = p.query.Conn.QueryContext(ctx, stmt, queryArgs...)
 	}
+
 	p.query.logQuery(stmt, queryArgs, err)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
-	fieldDes, err := rows.Columns()
+	columns, err := rows.Columns()
 	if err != nil {
 		return nil, err
 	}
+	colCount := len(columns)
 
-	colCount := len(fieldDes)
-	columns := make([]sql.RawBytes, colCount)
-	item := make([]interface{}, colCount)
-	for x := range columns {
-		item[x] = &columns[x]
+	values := make([]interface{}, colCount)
+	scanArgs := make([]interface{}, colCount)
+
+	for i := range values {
+		scanArgs[i] = &values[i]
 	}
 
 	items := make([]map[string]interface{}, 0)
 	for rows.Next() {
-		if err := rows.Scan(item...); err != nil {
+		if err := rows.Scan(scanArgs...); err != nil {
 			return nil, err
 		}
-
 		res := make(map[string]interface{}, colCount)
-		for i, col := range columns {
-			if col == nil {
-				res[fieldDes[i]] = nil
-			} else {
-				res[fieldDes[i]] = string(col)
-			}
+		for i, column := range columns {
+			res[column] = values[i]
 		}
 		items = append(items, res)
 	}
+
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+
 	return items, nil
 }
 

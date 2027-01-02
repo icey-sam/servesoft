@@ -51,8 +51,8 @@ func TestHelpers(t *testing.T) {
 	}
 
 	// isDefaultPK checks
-	if !pgQ.isDefaultPK("id", nil) {
-		t.Fatal("expected nil value to be skipped")
+	if pgQ.isDefaultPK("id", nil) {
+		t.Fatal("expected nil value not to be skipped")
 	}
 	if !pgQ.isDefaultPK("id", float64(0)) {
 		t.Fatal("expected float64(0) PK to be skipped in Postgres")
